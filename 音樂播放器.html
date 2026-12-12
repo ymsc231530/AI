@@ -1,0 +1,294 @@
+<!DOCTYPE html>
+<html lang="zh-Hant">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>讓AI解決我的生活大小事_音樂播放器</title>
+<style>
+:root{color-scheme:dark;--bg:#090d1b;--panel:#131a2d;--line:#293552;--muted:#9aa8c7;--cyan:#70e1f5;--pink:#c084fc;--white:#f5f7ff}
+*{box-sizing:border-box}body{margin:0;min-height:100vh;font-family:system-ui,"Noto Sans TC",sans-serif;color:var(--white);background:radial-gradient(ellipse at 15% 0%,#1d3155 0,transparent 42%),radial-gradient(ellipse at 90% 30%,#30204e 0,transparent 38%),var(--bg);padding:28px 16px 48px}
+main{max-width:920px;margin:auto}.top{text-align:center;margin:12px 0 24px}.eyebrow{color:var(--cyan);letter-spacing:4px;font-size:12px}.top h1{font-size:clamp(24px,4vw,38px);margin:10px 0;background:linear-gradient(90deg,#fff,var(--cyan),#d9b5ff);-webkit-background-clip:text;background-clip:text;color:transparent}
+.panel{background:linear-gradient(145deg,rgba(24,34,58,.94),rgba(13,19,36,.96));border:1px solid var(--line);border-radius:22px;padding:22px;margin:16px 0;box-shadow:0 18px 50px #0005}
+.row{display:flex;gap:12px;align-items:center;flex-wrap:wrap}.row>*{flex:1}
+label{display:block;color:var(--muted);font-size:13px;margin:0 0 8px}
+select,button{font:inherit;border-radius:12px;border:1px solid #394969;padding:12px 14px;color:var(--white);background:#0d1427}
+select{width:100%;min-width:220px}button{cursor:pointer;transition:.2s}button:hover{transform:translateY(-1px);border-color:var(--cyan)}button.primary{background:linear-gradient(100deg,#087eaa,#7450b8);border:0;font-weight:700;padding:13px 24px}
+button:disabled{opacity:.45;cursor:not-allowed;transform:none}
+.status{font-size:13px;color:var(--muted);margin-top:12px;min-height:20px}.status.error{color:#ff9aab}.status.ok{color:#91e8c2}
+.track{display:flex;justify-content:space-between;gap:12px;align-items:center;margin-bottom:14px}.track-name{font-size:18px;font-weight:700;overflow-wrap:anywhere}.track-meta{font-size:12px;color:var(--muted)}
+.wave-wrap{height:116px;background:#080e1d;border:1px solid #263653;border-radius:16px;overflow:hidden;margin:18px 0 12px}
+canvas{width:100%;height:100%;display:block}
+audio{width:100%;height:40px;filter:sepia(15%) saturate(80%)}
+.controls{display:flex;gap:10px;justify-content:center;flex-wrap:wrap;margin:14px 0}
+.lyrics{min-height:300px;display:flex;flex-direction:column;justify-content:center;align-items:center;text-align:center;gap:13px;padding:18px 8px}
+.lyric{width:100%;font-size:clamp(15px,2.5vw,20px);line-height:1.55;transition:opacity .18s,transform .18s;overflow-wrap:anywhere}
+.lyric.current{font-size:clamp(21px,3.5vw,30px);font-weight:800;color:#fff;text-shadow:0 0 20px #70e1f588;transform:scale(1.02)}
+.lyric.past,.lyric.future{color:#a8b5d1}.lyric.empty{color:#6e7b99;font-size:15px}
+.lyric-time{font-size:11px;color:#8292b4;margin-right:8px;font-weight:400}
+.hint{font-size:12px;color:var(--muted);text-align:center}
+.local{border-top:1px solid var(--line);margin-top:18px;padding-top:16px}.local input{max-width:100%;color:var(--muted);font-size:13px}
+footer{text-align:center;color:#71809f;font-size:12px;margin:22px 0}
+@media(max-width:600px){.panel{padding:17px}.row{flex-direction:column;align-items:stretch}.track{align-items:flex-start;flex-direction:column}.lyrics{min-height:270px}}
+</style>
+</head>
+<body>
+<main>
+  <header class="top">
+    <div class="eyebrow">MUSIC · LYRICS · WAVEFORM</div>
+    <h1>讓AI解決我的生活大小事_音樂播放器</h1>
+    <div class="track-meta">GitHub 音樂庫同步播放｜SRT 歌詞即時顯示</div>
+  </header>
+
+  <section class="panel">
+    <div class="row">
+      <div>
+        <label for="songSelect">選擇歌曲（GitHub MP3）</label>
+        <select id="songSelect"><option value="">正在讀取歌曲清單…</option></select>
+      </div>
+      <div style="flex:0 0 auto;min-width:150px">
+        <label>&nbsp;</label>
+        <button id="refreshBtn">↻ 重新讀取 GitHub</button>
+      </div>
+    </div>
+    <div id="status" class="status" role="status" aria-live="polite">準備連接 GitHub…</div>
+    <div class="local">
+      <label for="localFiles">或選取本機資料夾（包含 MP3 與同名 SRT），即可離線播放</label>
+      <input id="localFiles" type="file" webkitdirectory directory multiple accept=".mp3,.srt">
+      <div class="hint">例如：歌曲A.mp3 搭配 歌曲A.srt。選取資料夾後，播放器會自動配對。</div>
+    </div>
+  </section>
+
+  <section class="panel">
+    <div class="track">
+      <div><div class="track-name" id="nowPlaying">尚未選擇歌曲</div><div class="track-meta" id="subtitleName">請從上方選單選擇歌曲</div></div>
+      <div class="track-meta" id="timeLabel">00:00 / 00:00</div>
+    </div>
+    <div class="wave-wrap"><canvas id="wave"></canvas></div>
+    <audio id="audio" controls preload="metadata" crossorigin="anonymous"></audio>
+    <div class="controls">
+      <button id="playBtn" class="primary" disabled>▶ 播放歌曲</button>
+      <button id="pauseBtn" disabled>Ⅱ 暫停</button>
+      <button id="restartBtn" disabled>↺ 從頭播放</button>
+    </div>
+    <div class="hint">點擊歌詞也可以跳到該句播放位置</div>
+  </section>
+
+  <section class="panel">
+    <div class="track"><div class="track-name">♪ 同步歌詞</div><div class="track-meta">前後各顯示兩句淡化歌詞</div></div>
+    <div id="lyrics" class="lyrics"><div class="lyric empty">選擇歌曲並按下「播放歌曲」，歌詞將在這裡同步顯示。</div></div>
+  </section>
+  <footer>Designed for ymsc231530 / AI · 可直接以瀏覽器開啟此 HTML</footer>
+</main>
+
+<script>
+(() => {
+  "use strict";
+  const OWNER = "ymsc231530";
+  const REPO = "AI";
+  const API = `https://api.github.com/repos/${OWNER}/${REPO}`;
+  const RAW = `https://raw.githubusercontent.com/${OWNER}/${REPO}`;
+  const $ = id => document.getElementById(id);
+  const audio = $("audio"), select = $("songSelect"), status = $("status");
+  const canvas = $("wave"), ctx = canvas.getContext("2d");
+  let tracks = [], cues = [], currentTrack = null, localMode = false;
+  let audioContext = null, analyser = null, sourceNode = null, animationId = null;
+  let lastCueIndex = -1;
+
+  function say(message, kind="") { status.textContent = message; status.className = "status " + kind; }
+  function basename(path) { return path.split("/").pop().replace(/\.[^.]+$/, "").toLocaleLowerCase(); }
+  function niceName(path) { return path.split("/").pop().replace(/\.[^.]+$/, ""); }
+  function rawUrl(path, branch) {
+    return `${RAW}/${encodeURIComponent(branch).replace(/%2F/g,"/")}/${path.split("/").map(encodeURIComponent).join("/")}`;
+  }
+  async function loadGitHub() {
+    localMode = false;
+    $("refreshBtn").disabled = true;
+    say("正在讀取 GitHub 儲存庫與檔案清單…");
+    select.innerHTML = '<option value="">讀取中…</option>';
+    try {
+      const repoRes = await fetch(API, {headers:{"Accept":"application/vnd.github+json"}});
+      if (!repoRes.ok) throw new Error(repoRes.status === 404 ? "找不到儲存庫；請確認它是公開（Public）儲存庫。" : `GitHub 回應錯誤：${repoRes.status}`);
+      const repoInfo = await repoRes.json();
+      const branch = repoInfo.default_branch;
+      const treeRes = await fetch(`${API}/git/trees/${encodeURIComponent(branch)}?recursive=1`, {headers:{"Accept":"application/vnd.github+json"}});
+      if (!treeRes.ok) throw new Error(`讀取檔案清單失敗：${treeRes.status}`);
+      const treeData = await treeRes.json();
+      if (treeData.truncated) say("提醒：GitHub 檔案樹過大，API 回傳可能不完整。", "error");
+      const files = (treeData.tree || []).filter(x => x.type === "blob");
+      const mp3s = files.filter(x => /\.mp3$/i.test(x.path)).sort((a,b)=>a.path.localeCompare(b.path));
+      const srts = files.filter(x => /\.srt$/i.test(x.path));
+      tracks = mp3s.map(mp3 => {
+        const key = basename(mp3.path);
+        const sameDir = mp3.path.includes("/") ? mp3.path.slice(0,mp3.path.lastIndexOf("/")+1) : "";
+        const match = srts.find(s => s.path.toLocaleLowerCase() === (sameDir + key + ".srt").toLocaleLowerCase())
+          || srts.find(s => basename(s.path) === key);
+        return {name:niceName(mp3.path), path:mp3.path, audioUrl:rawUrl(mp3.path,branch), srtUrl:match ? rawUrl(match.path,branch) : null, srtPath:match?.path || null};
+      });
+      populateSelect();
+      say(`讀取完成：找到 ${mp3s.length} 首 MP3、${srts.length} 個 SRT。`, "ok");
+      if (!mp3s.length) say("儲存庫中目前找不到 MP3 檔案，請確認 MP3 已上傳至 AI 儲存庫。", "error");
+    } catch (err) {
+      tracks = []; populateSelect();
+      say(`${err.message} 若使用本機檔案，可在上方選取資料夾。`, "error");
+    } finally { $("refreshBtn").disabled = false; }
+  }
+  function populateSelect() {
+    select.innerHTML = '<option value="">請選擇歌曲…</option>';
+    tracks.forEach((t,i) => {
+      const op = document.createElement("option"); op.value = String(i);
+      op.textContent = t.name + (t.srtPath ? "  ♪" : "  (尚無同名 SRT)");
+      select.appendChild(op);
+    });
+  }
+  function parseTime(s) {
+    const m = s.trim().match(/(\d{2}):(\d{2}):(\d{2})[,.](\d{1,3})/);
+    if (!m) return 0;
+    return Number(m[1])*3600 + Number(m[2])*60 + Number(m[3]) + Number((m[4]+"00").slice(0,3))/1000;
+  }
+  function parseSrt(text) {
+    const normalized = text.replace(/^\uFEFF/,"").replace(/\r/g,"").trim();
+    const blocks = normalized.split(/\n\s*\n/);
+    const result = [];
+    for (const block of blocks) {
+      const lines = block.split("\n");
+      const timeIndex = lines.findIndex(line => line.includes("-->"));
+      if (timeIndex < 0) continue;
+      const times = lines[timeIndex].split("-->");
+      if (times.length < 2) continue;
+      const start = parseTime(times[0]), end = parseTime(times[1]);
+      const textLine = lines.slice(timeIndex+1).join(" ").replace(/<[^>]*>/g,"").trim();
+      if (textLine) result.push({start,end,text:textLine});
+    }
+    return result.sort((a,b)=>a.start-b.start);
+  }
+  async function chooseTrack(track) {
+    if (!track) return;
+    currentTrack = track; cues = []; lastCueIndex = -1;
+    audio.pause(); audio.removeAttribute("src"); audio.load();
+    $("nowPlaying").textContent = track.name;
+    $("subtitleName").textContent = track.srtPath || "尚未找到對應 SRT";
+    audio.src = track.audioUrl || URL.createObjectURL(track.audioFile);
+    audio.load();
+    $("playBtn").disabled = false; $("pauseBtn").disabled = false; $("restartBtn").disabled = false;
+    $("lyrics").innerHTML = '<div class="lyric empty">正在載入歌詞…</div>';
+    if (track.srtFile) {
+      cues = parseSrt(await track.srtFile.text());
+    } else if (track.srtUrl) {
+      try {
+        const res = await fetch(track.srtUrl);
+        if (!res.ok) throw new Error(`SRT 讀取失敗 (${res.status})`);
+        cues = parseSrt(await res.text());
+      } catch(e) { say(`歌曲已載入，但歌詞讀取失敗：${e.message}`, "error"); }
+    }
+    if (!cues.length) $("lyrics").innerHTML = '<div class="lyric empty">找不到對應歌詞，請確認 SRT 檔名與 MP3 相同，且格式正確。</div>';
+    else renderLyrics(0);
+  }
+  function renderLyrics(time) {
+    if (!cues.length) return;
+    let lo=0, hi=cues.length-1, found=-1;
+    while(lo<=hi){const mid=(lo+hi)>>1;if(cues[mid].start<=time){found=mid;lo=mid+1;}else hi=mid-1;}
+    if(found>=0 && time>cues[found].end){
+      if(found+1<cues.length && time>=cues[found+1].start) found++;
+      else found=-1;
+    }
+    if(found===lastCueIndex) return;
+    lastCueIndex=found;
+    const box=$("lyrics"); box.innerHTML="";
+    if(found<0){
+      const next=cues.findIndex(c=>c.start>time);
+      const msg=document.createElement("div");msg.className="lyric empty";
+      msg.textContent=next<0?"♪ 歌曲播放中":"♪ 前奏／間奏";
+      box.appendChild(msg); return;
+    }
+    for(let i=found-2;i<=found+2;i++){
+      if(i<0||i>=cues.length) continue;
+      const div=document.createElement("div");
+      const distance=Math.abs(i-found);
+      div.className="lyric "+(i===found?"current":i<found?"past":"future");
+      div.style.opacity=i===found?"1":distance===1?".48":".2";
+      const stamp=document.createElement("span");stamp.className="lyric-time";
+      stamp.textContent=formatTime(cues[i].start);
+      div.append(stamp,document.createTextNode(cues[i].text));
+      div.title="點擊跳至這句歌詞";
+      div.addEventListener("click",()=>{audio.currentTime=cues[i].start; if(audio.paused) audio.play().catch(()=>{});});
+      box.appendChild(div);
+    }
+  }
+  function formatTime(sec) {
+    if(!Number.isFinite(sec)) return "00:00";
+    const m=Math.floor(sec/60),s=Math.floor(sec%60);
+    return `${String(m).padStart(2,"0")}:${String(s).padStart(2,"0")}`;
+  }
+  function resizeCanvas() {
+    const rect=canvas.getBoundingClientRect(), dpr=window.devicePixelRatio||1;
+    canvas.width=Math.max(1,Math.floor(rect.width*dpr));canvas.height=Math.max(1,Math.floor(rect.height*dpr));
+    ctx.setTransform(dpr,0,0,dpr,0,0);
+  }
+  function drawWave() {
+    const w=canvas.clientWidth,h=canvas.clientHeight;
+    ctx.clearRect(0,0,w,h);
+    const mid=h/2;
+    ctx.strokeStyle="rgba(112,225,245,.12)";ctx.lineWidth=1;
+    ctx.beginPath();ctx.moveTo(0,mid);ctx.lineTo(w,mid);ctx.stroke();
+    let data;
+    if(analyser && !audio.paused){
+      data=new Uint8Array(analyser.frequencyBinCount);analyser.getByteTimeDomainData(data);
+    }
+    const bars=Math.max(36,Math.floor(w/5)), step=w/bars;
+    for(let i=0;i<bars;i++){
+      let amp;
+      if(data){const idx=Math.floor(i/bars*data.length);amp=Math.abs(data[idx]-128)/128;}
+      else amp=.06+Math.abs(Math.sin(i*.28+performance.now()*.001))*.035;
+      const height=Math.max(3,amp*(h*.88));
+      const x=i*step+step*.18;
+      const grad=ctx.createLinearGradient(0,mid-height/2,0,mid+height/2);
+      grad.addColorStop(0,"#c084fc");grad.addColorStop(.5,"#70e1f5");grad.addColorStop(1,"#4c8dff");
+      ctx.fillStyle=grad;ctx.fillRect(x,mid-height/2,Math.max(1,step*.58),height);
+    }
+    animationId=requestAnimationFrame(drawWave);
+  }
+  async function setupAudioGraph() {
+    const AC=window.AudioContext||window.webkitAudioContext;
+    if(!AC) return;
+    if(!audioContext){
+      audioContext=new AC();analyser=audioContext.createAnalyser();analyser.fftSize=256;analyser.smoothingTimeConstant=.82;
+      sourceNode=audioContext.createMediaElementSource(audio);sourceNode.connect(analyser);analyser.connect(audioContext.destination);
+    }
+    if(audioContext.state==="suspended") await audioContext.resume();
+  }
+  select.addEventListener("change",async()=>{
+    const t=tracks[Number(select.value)];
+    if(t) await chooseTrack(t);
+  });
+  $("refreshBtn").addEventListener("click",loadGitHub);
+  $("playBtn").addEventListener("click",async()=>{
+    if(!currentTrack) return;
+    try{await setupAudioGraph();await audio.play();}catch(e){say("無法播放音訊："+e.message,"error");}
+  });
+  $("pauseBtn").addEventListener("click",()=>audio.pause());
+  $("restartBtn").addEventListener("click",()=>{audio.currentTime=0;audio.play().catch(()=>{});});
+  audio.addEventListener("timeupdate",()=>{
+    $("timeLabel").textContent=`${formatTime(audio.currentTime)} / ${formatTime(audio.duration)}`;
+    renderLyrics(audio.currentTime);
+  });
+  audio.addEventListener("ended",()=>renderLyrics(audio.duration||0));
+  $("localFiles").addEventListener("change",e=>{
+    const files=Array.from(e.target.files||[]);
+    const mp3s=files.filter(f=>/\.mp3$/i.test(f.name));
+    const srts=files.filter(f=>/\.srt$/i.test(f.name));
+    if(!mp3s.length){say("所選資料夾沒有 MP3 檔案。","error");return;}
+    localMode=true;
+    tracks=mp3s.map(file=>{
+      const match=srts.find(s=>basename(s.name)===basename(file.name));
+      return {name:niceName(file.name),audioFile:file,srtFile:match||null,srtPath:match?match.name:null};
+    });
+    populateSelect();
+    say(`本機資料夾載入完成：${mp3s.length} 首 MP3、${srts.length} 個 SRT。`, "ok");
+    select.value="0";chooseTrack(tracks[0]);
+  });
+  window.addEventListener("resize",resizeCanvas);
+  resizeCanvas();drawWave();loadGitHub();
+})();
+</script>
+</body>
+</html>
